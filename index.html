@@ -7,71 +7,119 @@
 <style>
   body { font-family: sans-serif; margin: 24px; font-size: 18px; }
   button { font-size: 20px; padding: 14px 28px; }
-  #status { margin: 16px 0; font-weight: bold; }
-  #results { margin-top: 16px; }
-  #results li { margin: 6px 0; }
-  .error { color: #c00; }
+  #info { margin: 16px 0; font-weight: bold; min-height: 1.4em; }
+  #results { margin-top: 16px; border: 1px solid #ccc; padding: 12px; min-height: 3em; }
+  #interim_span { color: #888; }
 </style>
 </head>
 <body>
 <h1>音声認識テスト</h1>
-<p>試行回数: <span id="count">0</span></p>
-<button id="startBtn">認識開始</button>
-<p id="status">状態: 待機中</p>
-<ol id="results"></ol>
+<button id="start_button" style="display:none">認識開始／停止</button>
+<p id="info"></p>
+<div id="results">
+  <span id="final_span"></span><span id="interim_span"></span>
+</div>
 <script>
-(function () {
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var count = 0;
-  var statusEl = document.getElementById('status');
-  var countEl = document.getElementById('count');
-  var resultsEl = document.getElementById('results');
-  var btn = document.getElementById('startBtn');
+var final_transcript = '';
+var recognizing = false;
+var ignore_onend;
+var start_timestamp;
 
-  function setStatus(text, isError) {
-    statusEl.textContent = '状態: ' + text;
-    statusEl.className = isError ? 'error' : '';
-  }
+var info = document.getElementById('info');
+var final_span = document.getElementById('final_span');
+var interim_span = document.getElementById('interim_span');
+var start_button = document.getElementById('start_button');
 
-  if (!SR) {
-    setStatus('このブラウザは音声認識に対応していません', true);
-    btn.disabled = true;
-    return;
-  }
+function showInfo(s) {
+  info.textContent = s;
+}
 
-  btn.addEventListener('click', function () {
-    count += 1;
-    countEl.textContent = count;
-    var attempt = count;
-    var recognition = new SR();
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
+var two_line = /\n\n/g;
+var one_line = /\n/g;
+function linebreak(s) {
+  return s.replace(two_line, '<p></p>').replace(one_line, '<br>');
+}
+var first_char = /\S/;
+function capitalize(s) {
+  return s.replace(first_char, function(m) { return m.toUpperCase(); });
+}
 
-    var li = document.createElement('li');
-    li.textContent = attempt + '回目: (聞き取り中…)';
-    resultsEl.appendChild(li);
+if (!('webkitSpeechRecognition' in window)) {
+  showInfo('このブラウザは Web Speech API に対応していません。');
+} else {
+  start_button.style.display = 'inline-block';
+  var recognition = new webkitSpeechRecognition();
+  recognition.continuous = true;
+  recognition.interimResults = true;
 
-    recognition.onstart = function () {
-      setStatus('聞き取り中（' + attempt + '回目）');
-    };
-    recognition.onresult = function (event) {
-      var text = event.results[0][0].transcript;
-      li.textContent = attempt + '回目: ' + text;
-      setStatus('結果が出ました（' + attempt + '回目）');
-    };
-    recognition.onerror = function (event) {
-      li.textContent = attempt + '回目: エラー: ' + event.error;
-      setStatus('エラー: ' + event.error, true);
-    };
-    try {
-      recognition.start();
-    } catch (e) {
-      li.textContent = attempt + '回目: 開始に失敗: ' + e.message;
-      setStatus('開始に失敗: ' + e.message, true);
+  recognition.onstart = function() {
+    recognizing = true;
+    showInfo('話してください。');
+  };
+
+  recognition.onerror = function(event) {
+    if (event.error == 'no-speech') {
+      showInfo('音声が検出されませんでした。エラー: ' + event.error);
+      ignore_onend = true;
     }
-  });
-})();
+    if (event.error == 'audio-capture') {
+      showInfo('マイクが見つかりません。エラー: ' + event.error);
+      ignore_onend = true;
+    }
+    if (event.error == 'not-allowed') {
+      if (event.timeStamp - start_timestamp < 100) {
+        showInfo('マイクの使用がブロックされています。エラー: ' + event.error);
+      } else {
+        showInfo('マイクの使用が拒否されました。エラー: ' + event.error);
+      }
+      ignore_onend = true;
+    }
+    if (event.error != 'no-speech' && event.error != 'audio-capture' && event.error != 'not-allowed') {
+      showInfo('エラー: ' + event.error);
+    }
+  };
+
+  recognition.onend = function() {
+    recognizing = false;
+    if (ignore_onend) {
+      return;
+    }
+    if (!final_transcript) {
+      showInfo('マイクを押して話してください。');
+      return;
+    }
+    showInfo('');
+  };
+
+  recognition.onresult = function(event) {
+    var interim_transcript = '';
+    for (var i = event.resultIndex; i < event.results.length; ++i) {
+      if (event.results[i].isFinal) {
+        final_transcript += event.results[i][0].transcript;
+      } else {
+        interim_transcript += event.results[i][0].transcript;
+      }
+    }
+    final_transcript = capitalize(final_transcript);
+    final_span.innerHTML = linebreak(final_transcript);
+    interim_span.innerHTML = linebreak(interim_transcript);
+  };
+
+  start_button.onclick = function(event) {
+    if (recognizing) {
+      recognition.stop();
+      return;
+    }
+    final_transcript = '';
+    recognition.lang = 'en-US';
+    recognition.start();
+    ignore_onend = false;
+    final_span.innerHTML = '';
+    interim_span.innerHTML = '';
+    showInfo('マイクの許可を押してください。');
+    start_timestamp = event.timeStamp;
+  };
+}
 </script>
 </body>
 </html>

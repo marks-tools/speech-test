@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音声認識テスト</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; font-size: 18px; }
+  button { font-size: 20px; padding: 14px 28px; }
+  #status { margin: 16px 0; font-weight: bold; }
+  #results { margin-top: 16px; }
+  #results li { margin: 6px 0; }
+  .error { color: #c00; }
+</style>
+</head>
+<body>
+<h1>音声認識テスト</h1>
+<p>試行回数: <span id="count">0</span></p>
+<button id="startBtn">認識開始</button>
+<p id="status">状態: 待機中</p>
+<ol id="results"></ol>
+<script>
+(function () {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var count = 0;
+  var statusEl = document.getElementById('status');
+  var countEl = document.getElementById('count');
+  var resultsEl = document.getElementById('results');
+  var btn = document.getElementById('startBtn');
+
+  function setStatus(text, isError) {
+    statusEl.textContent = '状態: ' + text;
+    statusEl.className = isError ? 'error' : '';
+  }
+
+  if (!SR) {
+    setStatus('このブラウザは音声認識に対応していません', true);
+    btn.disabled = true;
+    return;
+  }
+
+  btn.addEventListener('click', function () {
+    count += 1;
+    countEl.textContent = count;
+    var attempt = count;
+    var recognition = new SR();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    var li = document.createElement('li');
+    li.textContent = attempt + '回目: (聞き取り中…)';
+    resultsEl.appendChild(li);
+
+    recognition.onstart = function () {
+      setStatus('聞き取り中（' + attempt + '回目）');
+    };
+    recognition.onresult = function (event) {
+      var text = event.results[0][0].transcript;
+      li.textContent = attempt + '回目: ' + text;
+      setStatus('結果が出ました（' + attempt + '回目）');
+    };
+    recognition.onerror = function (event) {
+      li.textContent = attempt + '回目: エラー: ' + event.error;
+      setStatus('エラー: ' + event.error, true);
+    };
+    try {
+      recognition.start();
+    } catch (e) {
+      li.textContent = attempt + '回目: 開始に失敗: ' + e.message;
+      setStatus('開始に失敗: ' + e.message, true);
+    }
+  });
+})();
+</script>
+</body>
+</html>
